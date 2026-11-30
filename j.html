@@ -334,15 +334,20 @@
   let STAGE = ''; // 表示中のタブ（選考中・選考終了の求人があるときだけ使う）
   const hasStages = () => DATA.jobs.some(j => stageOf(j) !== '未応募');
   const inTab = j => !STAGE || stageOf(j) === STAGE;
+  const REF = '__ref__'; // 上部チップで「参考求人」を選んだときの印（タグ名と重ならない値）
+  const matchTag = j => !TAG || (TAG === REF ? j.kind === '参考' : (j.tags || []).includes(TAG));
   function renderTagbar() {
     const n = {};
     const base = DATA.jobs.filter(inTab);
     base.forEach(j => { if (!j.closed) (j.tags || []).forEach(t => { n[t] = (n[t] || 0) + 1; }); });
     const tags = Object.keys(n).sort((a, b) => n[b] - n[a] || a.localeCompare(b, 'ja'));
-    if (TAG && !n[TAG]) TAG = '';
-    $('tagbar').hidden = !tags.length;
-    $('tagbar').innerHTML = !tags.length ? '' : `<button data-tag=""${TAG ? '' : ' class="on"'}>すべて（${base.length}）</button>` +
-      tags.map(t => `<button data-tag="${esc(t)}"${TAG === t ? ' class="on"' : ''}>#${esc(t)}（${n[t]}）</button>`).join('');
+    const refN = base.filter(j => !j.closed && j.kind === '参考').length;
+    if (TAG && (TAG === REF ? !refN : !n[TAG])) TAG = '';
+    const show = tags.length || refN;
+    $('tagbar').hidden = !show;
+    $('tagbar').innerHTML = !show ? '' : `<button data-tag=""${TAG ? '' : ' class="on"'}>すべて（${base.length}）</button>` +
+      tags.map(t => `<button data-tag="${esc(t)}"${TAG === t ? ' class="on"' : ''}>#${esc(t)}（${n[t]}）</button>`).join('') +
+      (refN ? `<button data-tag="${REF}"${TAG === REF ? ' class="on"' : ''}>参考求人（${refN}）</button>` : '');
   }
   function render() {
     if (!DATA.jobs.length) { $('tagbar').hidden = true; $('ktabs').hidden = true; $('kdesc').hidden = true; $('list').innerHTML = '<div class="state">現在ご紹介中の求人はありません。</div>'; return; }
@@ -360,7 +365,7 @@
     }
     renderTagbar();
     // 両タブとも描画しておき、表示中でない方は隠す（書きかけのコメントや開いた求人票を保つため）
-    const items = DATA.jobs.map((j, i) => [j, i]).filter(([j]) => !TAG || (j.tags || []).includes(TAG));
+    const items = DATA.jobs.map((j, i) => [j, i]).filter(([j]) => matchTag(j));
     $('sortbar').hidden = DATA.jobs.filter(inTab).length < 2 || STAGE === '選考中'; // 選考中は日程の近い順で固定
     $('sortSel').value = SORT;
     if (!STAGE) { $('list').innerHTML = sortItems(items).map(([j, i]) => cardHtml(j, i)).join(''); return; }
