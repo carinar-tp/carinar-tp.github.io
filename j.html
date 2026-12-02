@@ -331,7 +331,10 @@
     return chain + sched;
   };
   // タグで絞り込み（担当者がタグを付けた求人があるときだけ、上にボタンを出す）
-  let TAG = '';
+  // URLで最初に開くタブ・タグを指定できる（例：…/j?コード&tab=選考中&tag=人材紹介）。tag=参考求人 で参考求人
+  const INIT_TAB = (QS.get('tab') || '').trim();
+  const INIT_TAG = (QS.get('tag') || '').trim().replace(/^#/, '');
+  let TAG = INIT_TAG === '参考求人' ? '__ref__' : INIT_TAG;
   let STAGE = ''; // 表示中のタブ（選考中・選考終了の求人があるときだけ使う）
   const hasStages = () => DATA.jobs.some(j => stageOf(j) !== '未応募');
   const inTab = j => !STAGE || stageOf(j) === STAGE;
@@ -355,7 +358,12 @@
     // タブ（選考中・選考終了の求人があるときだけ）。最初は求人のある一番左のタブを開く
     if (hasStages()) {
       const cnt = k => DATA.jobs.filter(j => stageOf(j) === k).length;
-      if (!STAGE) STAGE = STAGES.find(k => cnt(k)) || STAGES[0];
+      if (!STAGE) {
+        // URLの指定（&tab=… / &tag=…）があれば、最初はそのタブを開く（他のタブにも切り替え可）
+        const hasTag = k => !TAG || DATA.jobs.some(j => stageOf(j) === k && matchTag(j));
+        STAGE = (STAGES.includes(INIT_TAB) && cnt(INIT_TAB) ? INIT_TAB : '') ||
+          STAGES.find(k => cnt(k) && hasTag(k)) || STAGES.find(k => cnt(k)) || STAGES[0];
+      }
       $('ktabs').innerHTML = STAGES.map(k =>
         `<button data-stage="${k}"${STAGE === k ? ' class="on"' : ''}>${k}<span class="n">（${cnt(k)}）</span></button>`).join('');
       $('kdesc').textContent = STAGE_DESC[STAGE];
