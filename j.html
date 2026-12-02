@@ -99,6 +99,7 @@
   .btns button:disabled { opacity: .5; cursor: default; }
   .closedNote { margin-top: 8px; font-size: 13px; color: var(--sub); }
   .preview { background: #fff4ce; border-bottom: 1px solid #f0d77b; color: #7a5b00; text-align: center; padding: 8px 16px; font-size: 13px; }
+  .preview button { margin-left: 8px; font-size: 12px; padding: 3px 10px; border: 1px solid #c9a400; border-radius: 12px; background: #fff; color: #7a5b00; cursor: pointer; }
   footer { max-width: 760px; margin: 0 auto; padding: 8px 16px 32px; color: var(--sub); font-size: 12px; }
   #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #323232; color: #fff;
            padding: 10px 18px; border-radius: 6px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
@@ -106,7 +107,7 @@
 </style>
 </head>
 <body>
-  <div class="preview" id="previewBar" hidden>プレビュー表示中（管理者用）：このページでは回答できません</div>
+  <div class="preview" id="previewBar" hidden>プレビュー表示中（管理者用）：このページでは回答できません <button type="button" id="copyUrl">候補者用URLをコピー</button></div>
   <header>
     <div class="in">
       <h1 id="title">ご紹介求人一覧</h1>
@@ -377,6 +378,7 @@
     const items = DATA.jobs.map((j, i) => [j, i]).filter(([j]) => matchTag(j));
     $('sortbar').hidden = DATA.jobs.filter(inTab).length < 2 || STAGE === '選考中'; // 選考中は日程の近い順で固定
     $('sortSel').value = SORT;
+    syncUrl();
     if (!STAGE) { $('list').innerHTML = sortItems(items).map(([j, i]) => cardHtml(j, i)).join(''); return; }
     $('list').innerHTML = STAGES.map(k => {
       const g = k === '選考中' ? schedSort(items.filter(([j]) => stageOf(j) === k)) : sortItems(items.filter(([j]) => stageOf(j) === k));
@@ -482,6 +484,27 @@
     try { localStorage.setItem('jobs.sort', SORT); } catch (e) {}
     rerender();
   });
+  // 表示中のタブ・タグをアドレスバーのURLに反映（そのURLをコピーして渡せば、同じタブ・タグで開く）
+  function pageUrl(withPreview) {
+    const parts = location.search.slice(1).split('&').filter(p => p && !/^(tab|tag)=/.test(p) && (withPreview || p !== 'preview=1'));
+    if (STAGE) parts.push('tab=' + encodeURIComponent(STAGE));
+    if (TAG) parts.push('tag=' + encodeURIComponent(TAG === REF ? '参考求人' : TAG));
+    return location.origin + location.pathname + (parts.length ? '?' + parts.join('&') : '') + location.hash;
+  }
+  function syncUrl() {
+    try { history.replaceState(null, '', pageUrl(true)); } catch (e) {}
+  }
+  async function copyText(t) {
+    try { await navigator.clipboard.writeText(t); return true; } catch (e) {}
+    const ta = document.createElement('textarea');
+    ta.value = t; document.body.appendChild(ta); ta.select();
+    let ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+    ta.remove(); return ok;
+  }
+  $('copyUrl').addEventListener('click', async () => {
+    toast(await copyText(pageUrl(false)) ? '候補者用URLをコピーしました（いま表示中のタブ・タグで開きます）' : 'コピーできませんでした');
+  });
+
   function rerender() {
     const open = new Set([...document.querySelectorAll('details[open]')].map(el => el.closest('.card').id));
     const typed = [...document.querySelectorAll('textarea[id^="cm"]')].map(t => [t.id, t.value]); // 書きかけのコメントを残す
