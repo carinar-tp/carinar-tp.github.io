@@ -138,8 +138,8 @@ function classifyJob(title, sub, company) {
   if (window.__jobsyncRunning) { ui('求人の更新', 'すでに実行中です。終わるまでお待ちください。', null, false); return; }
   if (!CFG.exec || !CFG.key) { ui('求人の更新', 'ブックマークの設定が正しくありません。管理画面の「HRMOS・Talentio更新」から登録し直してください。', null, true); return; }
   const host = location.host;
-  const SRC = /hrmos\.co$/.test(host) && location.pathname.startsWith('/agent') ? 'HRMOS' : /talentio\.com$/.test(host) ? 'TALENTIO' : /^agent\.herp\.cloud$/.test(host) ? 'HERP' : /(^|\.)agent\.persona-ats\.com$/.test(host) ? 'PERSONA' : /^ats\.jobcan\.jp$/.test(host) ? 'JOBCAN' : /^manager\.snar\.jp$/.test(host) && location.pathname.startsWith('/agent') ? 'SONAR' : /^ats\.hrtech\.rikunabi\.com$/.test(host) && location.pathname.startsWith('/agent') ? 'RIKUNABI' : /^partner\.geekly\.jp$/.test(host) ? 'GEEKLY' : /(^|\.)career-cloud\.asia$/.test(host) && location.pathname.startsWith('/mid/employment-agency') ? 'KANRI' : '';
-  if (!SRC) { ui('求人の更新', 'HRMOS・Talentio・HERP・PERSONA・ジョブカン・sonar・リクナビHRTech・ギークリー・かんりくんのエージェント画面（ログイン後）で押してください。', null, true); return; }
+  const SRC = /hrmos\.co$/.test(host) && location.pathname.startsWith('/agent') ? 'HRMOS' : /talentio\.com$/.test(host) ? 'TALENTIO' : /^agent\.herp\.cloud$/.test(host) ? 'HERP' : /(^|\.)agent\.persona-ats\.com$/.test(host) ? 'PERSONA' : /^ats\.jobcan\.jp$/.test(host) ? 'JOBCAN' : /^manager\.snar\.jp$/.test(host) && location.pathname.startsWith('/agent') ? 'SONAR' : /^ats\.hrtech\.rikunabi\.com$/.test(host) && location.pathname.startsWith('/agent') ? 'RIKUNABI' : /^partner\.geekly\.jp$/.test(host) ? 'GEEKLY' : /(^|\.)career-cloud\.asia$/.test(host) && location.pathname.startsWith('/mid/employment-agency') ? 'KANRI' : /^job\.axol\.jp$/.test(host) && /\/jobagent_[^/]+/.test(location.pathname) ? 'AXOL' : '';
+  if (!SRC) { ui('求人の更新', 'HRMOS・Talentio・HERP・PERSONA・ジョブカン・sonar・リクナビHRTech・ギークリー・かんりくん・AXOL（エージェント用求人ページ）のエージェント画面（ログイン後）で押してください。', null, true); return; }
   window.__jobsyncRunning = true;
 
   const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -1017,8 +1017,113 @@ function classifyJob(title, sub, company) {
     return `かんりくんの求人を ${f.n}件 に更新しました（${companies.length}社${failed ? `・読めなかった求人 ${failed}件` : ''}）。\n管理画面で「再読み込み」を押すと反映されます。`;
   }
 
+  // ===== AXOL（SBIグループ等のエージェント用求人ページ job.axol.jp/bx/c/会社/jobagent_…/）：職種一覧から詳細を1件ずつ読み、全件を作り直す =====
+  async function runAxol() {
+    const T = 'AXOLの求人を更新中';
+    const H = ['Id','Account_Text__c','JobName__c','JobType__c','JobTypeDetails__c','JobSituation__c','EmploymentStatus__c','WorkLocation__c','Address__c',
+      'AnnualIncomeLowerLimit__c','AnnualIncomMaxLimit__c','CompensationSystemDetails__c','BusinessContents__c','AdoptionElements__c',
+      'WorkingTime__c','HolidayVacation__c','WelfareOfficer__c','Insurance__c','TrialPeriod__c','SelectionProcess__c','RemoteWork__c',
+      'AXOL_求人No','AXOL_職種カテゴリー','AXOL_リモートワーク','AXOL_求人URL','取込日'];
+    const m0 = location.pathname.match(/^(.*?\/jobagent_[^/]+)\//) || location.pathname.match(/^(.*?\/jobagent_[^/]+)$/);
+    if (!m0) throw new Error('AXOLのエージェント用求人ページ（紹介者登録から開くページ）で押してください。');
+    const base = m0[1] + '/';
+    const getDoc = async path => {
+      for (let a = 1; a <= 3; a++) {
+        const r = await fetch(path, { credentials: 'include' });
+        if (r.ok) return new DOMParser().parseFromString(await r.text(), 'text/html');
+        if (a === 3) throw new Error(`AXOLの求人が読めませんでした（${r.status}）。少し待ってからもう一度押してください。`);
+        await sleep(2000 * a);
+      }
+    };
+    // 本文は <br> 区切りのHTMLなので、改行を残して文字だけにする
+    const plain = el => {
+      if (!el) return '';
+      const d = new DOMParser().parseFromString(el.innerHTML.replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|li|h\d|tr)>/gi, '$&\n'), 'text/html');
+      return md(d.body.textContent.replace(/ /g, ' '));
+    };
+    const yen = (n, u) => { n = parseFloat(String(n).replace(/,/g, '')); if (!n) return ''; return Math.round(/万/.test(u || '') || n < 10000 ? n * 10000 : n); };
+    const salary = txt => {
+      const t = String(txt || '').normalize('NFKC');
+      let m = t.match(/([\d,.]+)\s*(万円|万|円)?\s*[~〜～\-ー－]\s*([\d,.]+)\s*(万円|万|円)/);
+      if (m) return [yen(m[1], m[2] || m[4]), yen(m[3], m[4])];
+      m = t.match(/([\d,.]+)\s*(万円|万)/);
+      return m ? [yen(m[1], m[2]), ''] : ['', ''];
+    };
+    // 「大阪市」「福岡市博多区」「渋谷区」のような書き方も都道府県に直す（「東京都」の中の「京都」は拾わない）
+    const CITY = { 名古屋: '愛知県', 横浜: '神奈川県', 川崎: '神奈川県', 札幌: '北海道', 仙台: '宮城県', 神戸: '兵庫県', 博多: '福岡県', 那覇: '沖縄県', 梅田: '大阪府', 難波: '大阪府' };
+    const WARDS = /(千代田|港|新宿|渋谷|品川|目黒|大田|世田谷|中野|杉並|豊島|文京|台東|墨田|江東|荒川|足立|葛飾|江戸川|板橋|練馬|北)区/;
+    const toPref = t => {
+      t = String(t || '');
+      const hit = PREFS.filter(p => t.includes(p));
+      const u = t.replace(/東京/g, '〓');
+      const loose = PREFS.filter(p => { const b = p.replace(/[都府県]$/, ''); return p === '東京都' ? t.includes('東京') : p === '北海道' ? false : b.length >= 2 && u.includes(b); });
+      const all = hit.concat(loose, Object.keys(CITY).filter(k => t.includes(k)).map(k => CITY[k]));
+      if (!all.length && WARDS.test(t)) all.push('東京都');
+      return [...new Set(all)];
+    };
+    // 「リモートワークの有無：無／フルリモート：NG」のような書き方を読み分ける
+    const remoteOf = txt => {
+      const t = String(txt || '').normalize('NFKC').replace(/\s+/g, ' ');
+      const fullNo = /フルリモート\s*[:：]?\s*(NG|不可|無|なし)/i.test(t);
+      if (!fullNo && /フルリモート\s*[:：]?\s*(OK|可|有|あり)|完全在宅|フル在宅|フルリモート(勤務)?(可|OK)/i.test(t)) return 'フルリモート可';
+      const no = /リモートワーク(の有無)?\s*[:：]\s*(無|なし|不可|NG)|リモート(ワーク)?\s*(不可|NG)|^\s*(無|無し|なし|NG)\s*$/i.test(t);
+      const yes = /リモートワーク(の有無)?\s*[:：]\s*(有|あり|可|OK)|リモート(ワーク)?.{0,12}(可能|可|OK|併用|利用)|在宅(勤務)?.{0,8}(可|あり|有|併用)|週\s*\d.{0,6}(リモート|在宅)/i.test(t);
+      return yes && (!no || /例外|事情|状況|場合/.test(t)) ? '一部リモート可' : '';
+    };
+    ui(T, '職種一覧を読んでいます…', 0);
+    const list = await getDoc(base + 'list');
+    const ids = [...new Set([...list.querySelectorAll('a[href*="/detail/"]')].map(a => (a.getAttribute('href').match(/\/detail\/([^/?#]+)/) || [])[1]).filter(Boolean))];
+    if (!ids.length) throw new Error('求人が1件も見つかりませんでした。AXOLのエージェント用求人ページで押してください。');
+    const rows = [];
+    let failed = 0;
+    for (let i = 0; i < ids.length; i++) {
+      ui(T, `AXOLから読み込み中… ${i + 1} / ${ids.length}件`, 5 + i / ids.length * 80);
+      try {
+        const url = location.origin + base + 'detail/' + ids[i];
+        const d = await getDoc(url);
+        const f = {};
+        d.querySelectorAll('.info__item').forEach(li => { const k = (li.querySelector('.info__title') || {}).textContent; if (k && !(k.trim() in f)) f[k.trim()] = plain(li.querySelector('.info__text')); });
+        const used = new Set();
+        const get = k => { used.add(k); return (f[k] || '').trim(); };
+        const lab = k => { const v = get(k); return v ? `【${k}】\n${v}` : ''; };
+        const join = a => a.filter(String).join('\n\n');
+        const company = get('会社カテゴリー');
+        const rawTitle = ((d.querySelector('.jsAxolJob_title, h3, h1') || {}).textContent || '').trim().replace(/\s+/g, ' ');
+        const title = company ? rawTitle.replace('【' + company + '】', '').trim() || rawTitle : rawTitle;
+        const loc = get('勤務地');
+        const remote = get('リモートワークの有無・頻度');
+        const v = {
+          Id: 'AX-' + ids[i], Account_Text__c: company, JobName__c: title, JobSituation__c: '採用中',
+          EmploymentStatus__c: get('雇用形態'), Address__c: join([loc, lab('勤務地／就業場所の変更範囲')]),
+          CompensationSystemDetails__c: join([lab('想定年収'), lab('想定月給'), lab('賞与・昇給')]),
+          AdoptionElements__c: get('応募条件'), WorkingTime__c: get('勤務時間'), HolidayVacation__c: get('休暇'),
+          WelfareOfficer__c: get('福利厚生'), Insurance__c: get('加入保険'), TrialPeriod__c: join([get('試用期間'), lab('契約期間')]),
+          SelectionProcess__c: get('選考フロー'),
+          'AXOL_求人No': get('求人No'), 'AXOL_職種カテゴリー': get('職種カテゴリー'), 'AXOL_リモートワーク': remote, 'AXOL_求人URL': url, '取込日': today,
+        };
+        v.BusinessContents__c = join([get('職務概要'), lab('職務詳細'), lab('配属先部署名')].concat(Object.keys(f).filter(k => !used.has(k) && k !== '想定年収').map(lab)));
+        v.WorkLocation__c = toPref(loc).join(';');
+        v.RemoteWork__c = remoteOf(remote);
+        [v.AnnualIncomeLowerLimit__c, v.AnnualIncomMaxLimit__c] = salary(f['想定年収']);
+        [v.JobType__c, v.JobTypeDetails__c] = classifyJob(v.JobName__c, v['AXOL_職種カテゴリー'], company);
+        if (v.JobName__c) rows.push(H.map(h => String(v[h] == null ? '' : v[h]).slice(0, 45000))); else failed++;
+      } catch (e) { failed++; }
+      await sleep(200);
+    }
+    if (!rows.length) throw new Error('求人が1件も読めませんでした。');
+    window.__axolRows = { H, rows }; // 確認用
+    if (CFG.dryRun) return `（試運転）AXOLの求人 ${rows.length}件 を読みました。シートには書き込んでいません。`;
+    await post({ stage: 'start', headers: H });
+    for (let i = 0; i < rows.length; i += 200) {
+      const d = await post({ stage: 'rows', rows: rows.slice(i, i + 200) });
+      ui(T, `シートに書き込み中… ${d.n} / ${rows.length}件`, 85 + d.n / rows.length * 15);
+    }
+    const f = await post({ stage: 'finish', expect: rows.length });
+    return `AXOLの求人を ${f.n}件 に更新しました${failed ? `（読めなかった求人 ${failed}件）` : ''}。\n管理画面で「再読み込み」を押すと反映されます。`;
+  }
+
   try {
-    const msg = SRC === 'HRMOS' ? await runHrmos() : SRC === 'HERP' ? await runHerp() : SRC === 'PERSONA' ? await runPersona() : SRC === 'JOBCAN' ? await runJobcan() : SRC === 'SONAR' ? await runSonar() : SRC === 'RIKUNABI' ? await runRikunabi() : SRC === 'GEEKLY' ? await runGeekly() : SRC === 'KANRI' ? await runKanri() : await runTalentio();
+    const msg = SRC === 'HRMOS' ? await runHrmos() : SRC === 'HERP' ? await runHerp() : SRC === 'PERSONA' ? await runPersona() : SRC === 'JOBCAN' ? await runJobcan() : SRC === 'SONAR' ? await runSonar() : SRC === 'RIKUNABI' ? await runRikunabi() : SRC === 'GEEKLY' ? await runGeekly() : SRC === 'KANRI' ? await runKanri() : SRC === 'AXOL' ? await runAxol() : await runTalentio();
     ui('更新が終わりました', msg, 100, true);
   } catch (e) {
     ui('更新できませんでした', String(e && e.message || e), null, true);
