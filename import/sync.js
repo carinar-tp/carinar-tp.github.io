@@ -138,8 +138,8 @@ function classifyJob(title, sub, company) {
   if (window.__jobsyncRunning) { ui('求人の更新', 'すでに実行中です。終わるまでお待ちください。', null, false); return; }
   if (!CFG.exec || !CFG.key) { ui('求人の更新', 'ブックマークの設定が正しくありません。管理画面の「HRMOS・Talentio更新」から登録し直してください。', null, true); return; }
   const host = location.host;
-  const SRC = /hrmos\.co$/.test(host) && location.pathname.startsWith('/agent') ? 'HRMOS' : /talentio\.com$/.test(host) ? 'TALENTIO' : /^agent\.herp\.cloud$/.test(host) ? 'HERP' : /(^|\.)agent\.persona-ats\.com$/.test(host) ? 'PERSONA' : /^ats\.jobcan\.jp$/.test(host) ? 'JOBCAN' : /^manager\.snar\.jp$/.test(host) && location.pathname.startsWith('/agent') ? 'SONAR' : /^ats\.hrtech\.rikunabi\.com$/.test(host) && location.pathname.startsWith('/agent') ? 'RIKUNABI' : /^partner\.geekly\.jp$/.test(host) ? 'GEEKLY' : /(^|\.)career-cloud\.asia$/.test(host) && location.pathname.startsWith('/mid/employment-agency') ? 'KANRI' : /^job\.axol\.jp$/.test(host) && /\/jobagent_[^/]+/.test(location.pathname) ? 'AXOL' : '';
-  if (!SRC) { ui('求人の更新', 'HRMOS・Talentio・HERP・PERSONA・ジョブカン・sonar・リクナビHRTech・ギークリー・かんりくん・AXOL（エージェント用求人ページ）のエージェント画面（ログイン後）で押してください。', null, true); return; }
+  const SRC = /hrmos\.co$/.test(host) && location.pathname.startsWith('/agent') ? 'HRMOS' : /talentio\.com$/.test(host) ? 'TALENTIO' : /^agent\.herp\.cloud$/.test(host) ? 'HERP' : /(^|\.)agent\.persona-ats\.com$/.test(host) ? 'PERSONA' : /^ats\.jobcan\.jp$/.test(host) ? 'JOBCAN' : /^manager\.snar\.jp$/.test(host) && location.pathname.startsWith('/agent') ? 'SONAR' : /^ats\.hrtech\.rikunabi\.com$/.test(host) && location.pathname.startsWith('/agent') ? 'RIKUNABI' : /^partner\.geekly\.jp$/.test(host) ? 'GEEKLY' : /(^|\.)career-cloud\.asia$/.test(host) && location.pathname.startsWith('/mid/employment-agency') ? 'KANRI' : /^job\.axol\.jp$/.test(host) && /\/jobagent_[^/]+/.test(location.pathname) ? 'AXOL' : /\.zohorecruit\.(com|jp|in|eu)$/.test(host) ? 'ZOHO' : '';
+  if (!SRC) { ui('求人の更新', 'HRMOS・Talentio・HERP・PERSONA・ジョブカン・sonar・リクナビHRTech・ギークリー・かんりくん・AXOL（エージェント用求人ページ）・Zoho Recruit（パートナー画面）のエージェント画面（ログイン後）で押してください。', null, true); return; }
   window.__jobsyncRunning = true;
 
   const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -1122,8 +1122,97 @@ function classifyJob(title, sub, company) {
     return `AXOLの求人を ${f.n}件 に更新しました${failed ? `（読めなかった求人 ${failed}件）` : ''}。\n管理画面で「再読み込み」を押すと反映されます。`;
   }
 
+  // ===== Zoho Recruit（企業のパートナー＝エージェント用ポータル ○○.zohorecruit.com/vendorportal/）：共有された求人を全件作り直す =====
+  async function runZoho() {
+    const T = 'Zoho Recruitの求人を更新中';
+    const H = ['Id','Account_Text__c','JobName__c','JobType__c','JobTypeDetails__c','JobSituation__c','EmploymentStatus__c','WorkLocation__c','Address__c',
+      'AnnualIncomeLowerLimit__c','AnnualIncomMaxLimit__c','CompensationSystemDetails__c','BusinessContents__c','AdoptionElements__c',
+      'WelfareOfficer__c','RemoteWork__c','InformationUpdateDate__c',
+      'Zoho_職種','Zoho_業界','Zoho_紹介手数料','Zoho_ポータルURL','取込日'];
+    const getJson = async path => {
+      for (let a = 1; a <= 3; a++) {
+        const r = await fetch(path, { credentials: 'include', headers: { Accept: 'application/json' } });
+        const t = r.ok ? await r.text() : '';
+        let j = null; try { j = JSON.parse(t); } catch (e) {}
+        if (j) return j;
+        if (a === 3) throw new Error(`Zoho Recruitの求人が読めませんでした（${r.status}）。パートナー画面にログインしてからもう一度押してください。`);
+        await sleep(2000 * a);
+      }
+    };
+    // 会社名は画面上部の見出し（例「船井総合研究所 中途採用」）から取る
+    const company = ((document.querySelector('h1') || {}).textContent || '').replace(/[\s　]*(中途採用|新卒採用|採用(情報|サイト)?|パートナー.*|Vendor Portal)[\s　]*$/i, '').trim();
+    const RO = { Hokkaido: '北海道', Aomori: '青森県', Iwate: '岩手県', Miyagi: '宮城県', Akita: '秋田県', Yamagata: '山形県', Fukushima: '福島県', Ibaraki: '茨城県', Tochigi: '栃木県', Gunma: '群馬県', Saitama: '埼玉県', Chiba: '千葉県', Tokyo: '東京都', Kanagawa: '神奈川県', Niigata: '新潟県', Toyama: '富山県', Ishikawa: '石川県', Fukui: '福井県', Yamanashi: '山梨県', Nagano: '長野県', Gifu: '岐阜県', Shizuoka: '静岡県', Aichi: '愛知県', Mie: '三重県', Shiga: '滋賀県', Kyoto: '京都府', Osaka: '大阪府', Hyogo: '兵庫県', Nara: '奈良県', Wakayama: '和歌山県', Tottori: '鳥取県', Shimane: '島根県', Okayama: '岡山県', Hiroshima: '広島県', Yamaguchi: '山口県', Tokushima: '徳島県', Kagawa: '香川県', Ehime: '愛媛県', Kochi: '高知県', Fukuoka: '福岡県', Saga: '佐賀県', Nagasaki: '長崎県', Kumamoto: '熊本県', Oita: '大分県', Miyazaki: '宮崎県', Kagoshima: '鹿児島県', Okinawa: '沖縄県' };
+    const yen = (n, u) => { n = parseFloat(String(n).replace(/,/g, '')); if (!n) return ''; return Math.round(/万/.test(u || '') || n < 10000 ? n * 10000 : n); };
+    const salary = txt => {
+      const t = String(txt || '').normalize('NFKC');
+      let m = t.match(/年収[^\d\n]{0,8}([\d,.]+)\s*(万円|万|円)?\s*[~〜～\-ー－]\s*([\d,.]+)\s*(万円|万|円)/);
+      if (m) return [yen(m[1], m[2] || m[4]), yen(m[3], m[4])];
+      m = t.match(/年収[^\d\n]{0,8}([\d,.]+)\s*(万円|万)/);
+      return m ? [yen(m[1], m[2]), ''] : ['', ''];
+    };
+    // 本文はHTML。太字などの見出し（「業務内容」「応募資格」「福利厚生」など）で区切って振り分ける
+    const sections = html => {
+      const d = new DOMParser().parseFromString(String(html || '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|li|h\d|tr)>/gi, '$&\n'), 'text/html');
+      const heads = new Set([...d.querySelectorAll('h1,h2,h3,h4,h5,strong,b')].map(x => x.textContent.trim()).filter(x => x && x.length <= 20 && !/^[【■・●◆\[（(]/.test(x)));
+      const out = [{ name: '', lines: [] }];
+      d.body.textContent.replace(/ /g, ' ').split('\n').map(x => x.trim()).forEach(l => {
+        if (heads.has(l)) out.push({ name: l, lines: [] }); else if (l || out[out.length - 1].lines.length) out[out.length - 1].lines.push(l);
+      });
+      return out.map(x => ({ name: x.name, text: md(x.lines.join('\n')) })).filter(x => x.text);
+    };
+    ui(T, '求人の一覧を読んでいます…', 0);
+    const jobs = [];
+    for (let from = 1, pg = 0; pg < 50; pg++) {
+      const j = await getJson('/recruit/ViewVendorJobs.na?digest=&fromIndex=' + from);
+      const a = j.jobsArr || [];
+      jobs.push(...a);
+      if (!j.showNext || !a.length) break;
+      from = Number(j.toIndex || from + a.length - 1) + 1;
+    }
+    if (!jobs.length) throw new Error('求人が1件も見つかりませんでした。Zoho Recruitのパートナー画面（ログイン後）で押してください。');
+    const rows = [];
+    let failed = 0;
+    for (let i = 0; i < jobs.length; i++) {
+      ui(T, `Zoho Recruitから読み込み中… ${i + 1} / ${jobs.length}件`, 5 + i / jobs.length * 80);
+      try {
+        const o = (await getJson('/recruit/getVendorJobDetailView.na?digest=&potentialId=' + encodeURIComponent(jobs[i].id))).jobsObj || {};
+        const pf = {}; (o.pubFieldArr || []).forEach(f => { pf[f.api_name] = String(f.fieldValue == null ? '' : f.fieldValue).trim(); pf[f.fieldLabel] = pf[f.api_name]; });
+        const secs = sections(o.description);
+        const used = new Set();
+        const take = re => { const a = secs.filter(x => !used.has(x) && re.test(x.name)); a.forEach(x => used.add(x)); return a.map(x => `【${x.name}】\n${x.text}`).join('\n\n'); };
+        const pay = pf.Salary || '';
+        const addr = [o.locationStr && o.locationStr !== '--' ? o.locationStr.replace(/^Japan,\s*/, '') : '', pf.Zip_Code ? `〒${pf.Zip_Code}` : ''].filter(String).join('\n');
+        const pref = RO[pf.State] || PREFS.find(p => String(pf.State || '').includes(p) || addr.includes(p)) || '';
+        const v = {
+          Id: 'ZR-' + (o.id || jobs[i].id), Account_Text__c: company, JobName__c: String(o.potentialName || jobs[i].potentialName || '').trim(), JobSituation__c: '採用中',
+          WorkLocation__c: pref, Address__c: addr, CompensationSystemDetails__c: md(pay),
+          AdoptionElements__c: take(/要件|応募資格|必須|歓迎|求める|人物像|スキル/), WelfareOfficer__c: take(/福利厚生|待遇|手当|制度/),
+          InformationUpdateDate__c: pf.Date_Opened || String(o.postedOn || ''),
+          'Zoho_職種': o.potentialType || jobs[i].potentialType || '', 'Zoho_業界': pf.Industry || '', 'Zoho_紹介手数料': /[1-9]/.test(o.formattedCommission || '') ? o.formattedCommission : '',
+          'Zoho_ポータルURL': location.origin + '/vendorportal/home#jobs', '取込日': today,
+        };
+        v.BusinessContents__c = secs.filter(x => !used.has(x)).map(x => x.name ? `【${x.name}】\n${x.text}` : x.text).join('\n\n');
+        v.RemoteWork__c = o.remoteJob === true || /フルリモート|完全在宅/.test(v.BusinessContents__c) ? 'フルリモート可' : '';
+        [v.AnnualIncomeLowerLimit__c, v.AnnualIncomMaxLimit__c] = salary(pay);
+        [v.JobType__c, v.JobTypeDetails__c] = classifyJob(v.JobName__c, v['Zoho_職種'], company);
+        if (v.JobName__c) rows.push(H.map(h => String(v[h] == null ? '' : v[h]).slice(0, 45000))); else failed++;
+      } catch (e) { if (/ログイン/.test(String(e && e.message))) throw e; failed++; }
+      await sleep(300);
+    }
+    if (!rows.length) throw new Error('求人が1件も読めませんでした。');
+    window.__zohoRows = { H, rows }; // 確認用
+    if (CFG.dryRun) return `（試運転）Zoho Recruitの求人 ${rows.length}件 を読みました。シートには書き込んでいません。`;
+    await post({ stage: 'start', headers: H });
+    for (let i = 0; i < rows.length; i += 200) {
+      const d = await post({ stage: 'rows', rows: rows.slice(i, i + 200) });
+      ui(T, `シートに書き込み中… ${d.n} / ${rows.length}件`, 85 + d.n / rows.length * 15);
+    }
+    const f = await post({ stage: 'finish', expect: rows.length });
+    return `Zoho Recruit（${company || '企業名不明'}）の求人を ${f.n}件 に更新しました${failed ? `（読めなかった求人 ${failed}件）` : ''}。\n管理画面で「再読み込み」を押すと反映されます。`;
+  }
+
   try {
-    const msg = SRC === 'HRMOS' ? await runHrmos() : SRC === 'HERP' ? await runHerp() : SRC === 'PERSONA' ? await runPersona() : SRC === 'JOBCAN' ? await runJobcan() : SRC === 'SONAR' ? await runSonar() : SRC === 'RIKUNABI' ? await runRikunabi() : SRC === 'GEEKLY' ? await runGeekly() : SRC === 'KANRI' ? await runKanri() : SRC === 'AXOL' ? await runAxol() : await runTalentio();
+    const msg = SRC === 'HRMOS' ? await runHrmos() : SRC === 'HERP' ? await runHerp() : SRC === 'PERSONA' ? await runPersona() : SRC === 'JOBCAN' ? await runJobcan() : SRC === 'SONAR' ? await runSonar() : SRC === 'RIKUNABI' ? await runRikunabi() : SRC === 'GEEKLY' ? await runGeekly() : SRC === 'KANRI' ? await runKanri() : SRC === 'AXOL' ? await runAxol() : SRC === 'ZOHO' ? await runZoho() : await runTalentio();
     ui('更新が終わりました', msg, 100, true);
   } catch (e) {
     ui('更新できませんでした', String(e && e.message || e), null, true);
