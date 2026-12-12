@@ -138,8 +138,8 @@ function classifyJob(title, sub, company) {
   if (window.__jobsyncRunning) { ui('求人の更新', 'すでに実行中です。終わるまでお待ちください。', null, false); return; }
   if (!CFG.exec || !CFG.key) { ui('求人の更新', 'ブックマークの設定が正しくありません。管理画面の「HRMOS・Talentio更新」から登録し直してください。', null, true); return; }
   const host = location.host;
-  const SRC = /hrmos\.co$/.test(host) && location.pathname.startsWith('/agent') ? 'HRMOS' : /talentio\.com$/.test(host) ? 'TALENTIO' : /^agent\.herp\.cloud$/.test(host) ? 'HERP' : /(^|\.)agent\.persona-ats\.com$/.test(host) ? 'PERSONA' : /^ats\.jobcan\.jp$/.test(host) ? 'JOBCAN' : /^manager\.snar\.jp$/.test(host) && location.pathname.startsWith('/agent') ? 'SONAR' : /^ats\.hrtech\.rikunabi\.com$/.test(host) && location.pathname.startsWith('/agent') ? 'RIKUNABI' : /^partner\.geekly\.jp$/.test(host) ? 'GEEKLY' : /(^|\.)career-cloud\.asia$/.test(host) && location.pathname.startsWith('/mid/employment-agency') ? 'KANRI' : /^job\.axol\.jp$/.test(host) && /\/jobagent_[^/]+/.test(location.pathname) ? 'AXOL' : /\.zohorecruit\.(com|jp|in|eu)$/.test(host) ? 'ZOHO' : '';
-  if (!SRC) { ui('求人の更新', 'HRMOS・Talentio・HERP・PERSONA・ジョブカン・sonar・リクナビHRTech・ギークリー・かんりくん・AXOL（エージェント用求人ページ）・Zoho Recruit（パートナー画面）のエージェント画面（ログイン後）で押してください。', null, true); return; }
+  const SRC = /hrmos\.co$/.test(host) && location.pathname.startsWith('/agent') ? 'HRMOS' : /talentio\.com$/.test(host) ? 'TALENTIO' : /^agent\.herp\.cloud$/.test(host) ? 'HERP' : /(^|\.)agent\.persona-ats\.com$/.test(host) ? 'PERSONA' : /^ats\.jobcan\.jp$/.test(host) ? 'JOBCAN' : /^manager\.snar\.jp$/.test(host) && location.pathname.startsWith('/agent') ? 'SONAR' : /^ats\.hrtech\.rikunabi\.com$/.test(host) && location.pathname.startsWith('/agent') ? 'RIKUNABI' : /^partner\.geekly\.jp$/.test(host) ? 'GEEKLY' : /(^|\.)career-cloud\.asia$/.test(host) && location.pathname.startsWith('/mid/employment-agency') ? 'KANRI' : /^job\.axol\.jp$/.test(host) && /\/jobagent_[^/]+/.test(location.pathname) ? 'AXOL' : /\.zohorecruit\.(com|jp|in|eu)$/.test(host) ? 'ZOHO' : /(^|\.)jposting\.net$/.test(host) && /^\/[^/]+\/agent\//.test(location.pathname) ? 'JPOSTING' : '';
+  if (!SRC) { ui('求人の更新', 'HRMOS・Talentio・HERP・PERSONA・ジョブカン・sonar・リクナビHRTech・ギークリー・かんりくん・AXOL（エージェント用求人ページ）・Zoho Recruit（パートナー画面）・jposting（エージェント・マイページ）のエージェント画面（ログイン後）で押してください。', null, true); return; }
   window.__jobsyncRunning = true;
 
   const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -1211,8 +1211,95 @@ function classifyJob(title, sub, company) {
     return `Zoho Recruit（${company || '企業名不明'}）の求人を ${f.n}件 に更新しました${failed ? `（読めなかった求人 ${failed}件）` : ''}。\n管理画面で「再読み込み」を押すと反映されます。`;
   }
 
+  // ===== jposting（エージェント・マイページ）：1社ごとのページ。募集職種一覧に全求人の中身が載っている =====
+  async function runJposting() {
+    const T = 'jpostingの求人を更新中';
+    const H = ['Id','Account_Text__c','JobName__c','JobType__c','JobTypeDetails__c','JobSituation__c','EmploymentStatus__c','WorkLocation__c','Address__c',
+      'AnnualIncomeLowerLimit__c','AnnualIncomMaxLimit__c','CompensationSystemDetails__c','BusinessContents__c','AdoptionElements__c',
+      'RemoteWork__c','InformationUpdateDate__c',
+      'jposting_カテゴリ','jposting_新着','jposting_備考（紹介会社向け）','jposting_対象年齢','jposting_URL','取込日'];
+    const base = location.pathname.replace(/\/agent\/.*$/, '/agent/');
+    const tenant = (location.pathname.match(/^\/([^/]+)\/agent\//) || [])[1] || 'x';
+    ui(T, '募集職種一覧を読んでいます…', 10);
+    let doc = document;
+    if (!doc.querySelector('div.job_description')) {
+      const r = await fetch(base + 'index.phtml', { credentials: 'include' });
+      const buf = await r.arrayBuffer();
+      const cs = ((r.headers.get('content-type') || '').match(/charset=([\w-]+)/i) || [])[1] || document.characterSet || 'utf-8';
+      doc = new DOMParser().parseFromString(new TextDecoder(cs).decode(buf), 'text/html');
+      if (!doc.querySelector('div.job_description')) throw new Error('jpostingの求人が読めませんでした。エージェント・マイページにログインしてから、募集職種一覧で押してください。');
+    }
+    const company = ((doc.querySelector('h1') || {}).textContent || '').trim();
+    const cats = {}; doc.querySelectorAll('a[href^="#"]').forEach(a => { const k = a.getAttribute('href').slice(1); if (/^\d+$/.test(k)) cats[k] = a.textContent.trim(); });
+    const txt = el => { if (!el) return ''; const c = el.cloneNode(true); const w = document.createTreeWalker(c, NodeFilter.SHOW_TEXT); for (let n; (n = w.nextNode());) n.nodeValue = n.nodeValue.replace(/[\r\n]+/g, ''); c.querySelectorAll('br').forEach(b => b.replaceWith('\n')); c.querySelectorAll('p,div,li,tr').forEach(b => b.append('\n')); return md(c.textContent.replace(/\u00a0/g, ' ').replace(/[ \t]*\n[ \t]*/g, '\n')); };
+    const salary = t => {
+      t = String(t || '').normalize('NFKC');
+      const yen = (n, u) => { n = parseFloat(String(n).replace(/,/g, '')); if (!n) return ''; return Math.round(/万/.test(u || '') || n < 10000 ? n * 10000 : n); };
+      let m = t.match(/年収[^\d\n]{0,8}([\d,.]+)\s*(万円|万|円)?\s*[~〜～\-ー－]\s*([\d,.]+)\s*(万円|万|円)/);
+      if (m) return [yen(m[1], m[2] || m[4]), yen(m[3], m[4])];
+      m = t.match(/年収[^\d\n]{0,8}([\d,.]+)\s*(万円|万)/);
+      return m ? [yen(m[1], m[2]), ''] : ['', ''];
+    };
+    const CITY = { 名古屋: '愛知県', 横浜: '神奈川県', 札幌: '北海道', 仙台: '宮城県', 神戸: '兵庫県', 博多: '福岡県', 那覇: '沖縄県' };
+    const toPref = t => {
+      t = String(t || '');
+      const u = t.replace(/東京/g, '〓');
+      const all = PREFS.filter(p => t.includes(p)).concat(PREFS.filter(p => { const b = p.replace(/[都府県]$/, ''); return p === '東京都' ? t.includes('東京') : p === '北海道' ? false : b.length >= 2 && u.includes(b); }), Object.keys(CITY).filter(k => t.includes(k)).map(k => CITY[k]));
+      return [...new Set(all)];
+    };
+    const rows = [];
+    const descs = [...doc.querySelectorAll('div.job_description')];
+    descs.forEach((d, i) => {
+      const code = ((d.className.match(/\bjob_(\d+)\b/) || [])[1]) || '';
+      if (!code) return;
+      const nameEl = doc.getElementById('job_' + code);
+      const isNew = !!(nameEl && /NEW\s*!/.test(nameEl.textContent));
+      const name = String(nameEl ? nameEl.textContent : '').replace(/NEW\s*!/g, '').replace(/[\s ]+/g, ' ').trim();
+      const f = {};
+      d.querySelectorAll('tr').forEach(tr => { if (tr.children.length === 2) f[tr.children[0].textContent.trim().replace(/／.*$/, '')] = txt(tr.children[1]); });
+      const cat = cats[(d.className.match(/gr_job_category_(\d+)/) || [])[1]] || '';
+      const loc = f['勤務地'] || '';
+      const known = new Set(['職務内容', '応募資格', '勤務地', '備考', '待遇', '対象年齢']);
+      const others = Object.keys(f).filter(k => !known.has(k) && f[k]).map(k => `【${k}】\n${f[k]}`);
+      const all = [f['職務内容'], f['応募資格'], f['待遇'], loc, f['備考']].join('\n');
+      const v = {
+        Id: `JP-${tenant}-${code}`, Account_Text__c: company, JobName__c: name, JobSituation__c: '採用中',
+        WorkLocation__c: toPref(loc).join(';'), Address__c: loc,
+        BusinessContents__c: [f['職務内容'] || ''].concat(others).filter(String).join('\n\n'), AdoptionElements__c: f['応募資格'] || '', CompensationSystemDetails__c: f['待遇'] || '',
+        RemoteWork__c: /フルリモート|完全在宅|リモートワーク可|リモート可/.test(all) ? 'リモート可' : '',
+        'jposting_カテゴリ': cat, 'jposting_新着': isNew ? 'NEW' : '', 'jposting_備考（紹介会社向け）': f['備考'] || '', 'jposting_対象年齢': f['対象年齢'] || '',
+        'jposting_URL': location.origin + base + 'index.phtml', '取込日': today,
+      };
+      [v.AnnualIncomeLowerLimit__c, v.AnnualIncomMaxLimit__c] = salary(f['待遇'])[0] ? salary(f['待遇']) : salary(all);
+      [v.JobType__c, v.JobTypeDetails__c] = classifyJob(name, cat, company);
+      if (name) rows.push(H.map(h => String(v[h] == null ? '' : v[h]).slice(0, 45000)));
+      ui(T, `読み込み中… ${i + 1} / ${descs.length}件`, 10 + (i + 1) / descs.length * 70);
+    });
+    if (!rows.length) throw new Error('求人が1件も見つかりませんでした。jpostingの募集職種一覧（ログイン後）で押してください。');
+    window.__jpRows = { H, rows }; // 確認用
+    if (CFG.dryRun) return `（試運転）jpostingの求人 ${rows.length}件 を読みました。シートには書き込んでいません。`;
+    // jpostingは会社ごとにページが分かれているので、この会社（JP-会社記号-）の分だけ入れ替え、他社の分は残す
+    const mine = `JP-${tenant}-`;
+    const have = ((await post({ stage: 'ids' })).ids || []).map(x => String(x[0]));
+    if (!have.length) {
+      await post({ stage: 'start', headers: H });
+      for (let i = 0; i < rows.length; i += 200) {
+        const d = await post({ stage: 'rows', rows: rows.slice(i, i + 200) });
+        ui(T, `シートに書き込み中… ${d.n} / ${rows.length}件`, 85 + d.n / rows.length * 15);
+      }
+      await post({ stage: 'finish', expect: rows.length });
+    } else {
+      for (let i = 0; i < rows.length; i += 100) {
+        await post({ stage: 'upsert', rows: rows.slice(i, i + 100) });
+        ui(T, `シートに書き込み中… ${Math.min(i + 100, rows.length)} / ${rows.length}件`, 85 + Math.min(i + 100, rows.length) / rows.length * 13);
+      }
+      await post({ stage: 'prune', keep: have.filter(id => !id.startsWith(mine)).concat(rows.map(r => r[0])) });
+    }
+    return `jposting（${company || '企業名不明'}）の求人を ${rows.length}件 に更新しました（他社の分はそのまま）。\n管理画面で「再読み込み」を押すと反映されます。`;
+  }
+
   try {
-    const msg = SRC === 'HRMOS' ? await runHrmos() : SRC === 'HERP' ? await runHerp() : SRC === 'PERSONA' ? await runPersona() : SRC === 'JOBCAN' ? await runJobcan() : SRC === 'SONAR' ? await runSonar() : SRC === 'RIKUNABI' ? await runRikunabi() : SRC === 'GEEKLY' ? await runGeekly() : SRC === 'KANRI' ? await runKanri() : SRC === 'AXOL' ? await runAxol() : SRC === 'ZOHO' ? await runZoho() : await runTalentio();
+    const msg = SRC === 'HRMOS' ? await runHrmos() : SRC === 'HERP' ? await runHerp() : SRC === 'PERSONA' ? await runPersona() : SRC === 'JOBCAN' ? await runJobcan() : SRC === 'SONAR' ? await runSonar() : SRC === 'RIKUNABI' ? await runRikunabi() : SRC === 'GEEKLY' ? await runGeekly() : SRC === 'KANRI' ? await runKanri() : SRC === 'AXOL' ? await runAxol() : SRC === 'ZOHO' ? await runZoho() : SRC === 'JPOSTING' ? await runJposting() : await runTalentio();
     ui('更新が終わりました', msg, 100, true);
   } catch (e) {
     ui('更新できませんでした', String(e && e.message || e), null, true);
