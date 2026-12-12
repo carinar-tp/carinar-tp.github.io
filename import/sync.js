@@ -1280,21 +1280,18 @@ function classifyJob(title, sub, company) {
     if (CFG.dryRun) return `（試運転）jpostingの求人 ${rows.length}件 を読みました。シートには書き込んでいません。`;
     // jpostingは会社ごとにページが分かれているので、この会社（JP-会社記号-）の分だけ入れ替え、他社の分は残す
     const mine = `JP-${tenant}-`;
+    // シートを新しく作る（start）とスプレッドシートが重くてタイムアウトすることがあるので、既にある「jposting求人」シートに差し込む
     const have = ((await post({ stage: 'ids' })).ids || []).map(x => String(x[0]));
-    if (!have.length) {
-      await post({ stage: 'start', headers: H });
-      for (let i = 0; i < rows.length; i += 200) {
-        const d = await post({ stage: 'rows', rows: rows.slice(i, i + 200) });
-        ui(T, `シートに書き込み中… ${d.n} / ${rows.length}件`, 85 + d.n / rows.length * 15);
-      }
-      await post({ stage: 'finish', expect: rows.length });
-    } else {
+    try {
       for (let i = 0; i < rows.length; i += 100) {
         await post({ stage: 'upsert', rows: rows.slice(i, i + 100) });
         ui(T, `シートに書き込み中… ${Math.min(i + 100, rows.length)} / ${rows.length}件`, 85 + Math.min(i + 100, rows.length) / rows.length * 13);
       }
-      await post({ stage: 'prune', keep: have.filter(id => !id.startsWith(mine)).concat(rows.map(r => r[0])) });
+    } catch (e) {
+      if (/シートがありません/.test(String(e && e.message))) throw new Error('「jposting求人」シートがありません。見出し行だけのシートを作ってから、もう一度押してください。');
+      throw e;
     }
+    await post({ stage: 'prune', keep: have.filter(id => !id.startsWith(mine)).concat(rows.map(r => r[0])) });
     return `jposting（${company || '企業名不明'}）の求人を ${rows.length}件 に更新しました（他社の分はそのまま）。\n管理画面で「再読み込み」を押すと反映されます。`;
   }
 
