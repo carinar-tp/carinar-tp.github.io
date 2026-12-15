@@ -138,8 +138,8 @@ function classifyJob(title, sub, company) {
   if (window.__jobsyncRunning) { ui('求人の更新', 'すでに実行中です。終わるまでお待ちください。', null, false); return; }
   if (!CFG.exec || !CFG.key) { ui('求人の更新', 'ブックマークの設定が正しくありません。管理画面の「HRMOS・Talentio更新」から登録し直してください。', null, true); return; }
   const host = location.host;
-  const SRC = /hrmos\.co$/.test(host) && location.pathname.startsWith('/agent') ? 'HRMOS' : /talentio\.com$/.test(host) ? 'TALENTIO' : /^agent\.herp\.cloud$/.test(host) ? 'HERP' : /(^|\.)agent\.persona-ats\.com$/.test(host) ? 'PERSONA' : /^ats\.jobcan\.jp$/.test(host) ? 'JOBCAN' : /^manager\.snar\.jp$/.test(host) && location.pathname.startsWith('/agent') ? 'SONAR' : /^ats\.hrtech\.rikunabi\.com$/.test(host) && location.pathname.startsWith('/agent') ? 'RIKUNABI' : /^partner\.geekly\.jp$/.test(host) ? 'GEEKLY' : /(^|\.)career-cloud\.asia$/.test(host) && location.pathname.startsWith('/mid/employment-agency') ? 'KANRI' : /^job\.axol\.jp$/.test(host) && /\/jobagent_[^/]+/.test(location.pathname) ? 'AXOL' : /\.zohorecruit\.(com|jp|in|eu)$/.test(host) ? 'ZOHO' : /(^|\.)jposting\.net$/.test(host) && /^\/[^/]+\/agent\//.test(location.pathname) ? 'JPOSTING' : '';
-  if (!SRC) { ui('求人の更新', 'HRMOS・Talentio・HERP・PERSONA・ジョブカン・sonar・リクナビHRTech・ギークリー・かんりくん・AXOL（エージェント用求人ページ）・Zoho Recruit（パートナー画面）・jposting（エージェント・マイページ）のエージェント画面（ログイン後）で押してください。', null, true); return; }
+  const SRC = /hrmos\.co$/.test(host) && location.pathname.startsWith('/agent') ? 'HRMOS' : /talentio\.com$/.test(host) ? 'TALENTIO' : /^agent\.herp\.cloud$/.test(host) ? 'HERP' : /(^|\.)agent\.persona-ats\.com$/.test(host) ? 'PERSONA' : /^ats\.jobcan\.jp$/.test(host) ? 'JOBCAN' : /^manager\.snar\.jp$/.test(host) && location.pathname.startsWith('/agent') ? 'SONAR' : /^ats\.hrtech\.rikunabi\.com$/.test(host) && location.pathname.startsWith('/agent') ? 'RIKUNABI' : /^partner\.geekly\.jp$/.test(host) ? 'GEEKLY' : /(^|\.)career-cloud\.asia$/.test(host) && location.pathname.startsWith('/mid/employment-agency') ? 'KANRI' : /^job\.axol\.jp$/.test(host) && /\/jobagent_[^/]+/.test(location.pathname) ? 'AXOL' : /\.zohorecruit\.(com|jp|in|eu)$/.test(host) ? 'ZOHO' : /(^|\.)jposting\.net$/.test(host) && /^\/[^/]+\/agent\//.test(location.pathname) ? 'JPOSTING' : /^ats-agent\.hito-link\.jp$/.test(host) ? 'HITOLINK' : '';
+  if (!SRC) { ui('求人の更新', 'HRMOS・Talentio・HERP・PERSONA・ジョブカン・sonar・リクナビHRTech・ギークリー・かんりくん・AXOL（エージェント用求人ページ）・Zoho Recruit（パートナー画面）・jposting（エージェント・マイページ）・ヒトリンクのエージェント画面（ログイン後）で押してください。', null, true); return; }
   window.__jobsyncRunning = true;
 
   const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -1295,8 +1295,115 @@ function classifyJob(title, sub, company) {
     return `jposting（${company || '企業名不明'}）の求人を ${rows.length}件 に更新しました（他社の分はそのまま）。\n管理画面で「再読み込み」を押すと反映されます。`;
   }
 
+  // ===== ヒトリンク（HITO-Link エージェント画面 ats-agent.hito-link.jp）：ログイン中のエージェントが見られる全企業の求人を読む =====
+  async function runHitolink() {
+    const T = 'ヒトリンクの求人を更新中';
+    const H = ['Id','Account_Text__c','JobName__c','JobType__c','JobTypeDetails__c','JobSituation__c','EmploymentStatus__c','WorkLocation__c','Address__c',
+      'AnnualIncomeLowerLimit__c','AnnualIncomMaxLimit__c','CompensationSystemDetails__c','BusinessContents__c','AdoptionElements__c',
+      'AcademicBackgroundRequired__c','EnglishProficiencyRequired__c','WorkingTime__c','HolidayVacation__c','WelfareOfficer__c','TrialPeriod__c',
+      'PassiveSmokingPreventionMeasures__c','SelectionProcess__c','RemoteWork__c','InformationUpdateDate__c',
+      'HITOLINK_職種','HITOLINK_エリア','HITOLINK_対象年齢','HITOLINK_担当者メッセージ','HITOLINK_URL','取込日'];
+    const API = 'https://ats-agent-backend.hito-link.jp';
+    const getJson = async path => {
+      for (let a = 1; a <= 3; a++) {
+        const r = await fetch(API + path, { credentials: 'include', headers: { Accept: 'application/json' } });
+        if (r.status === 401 || r.status === 403) throw new Error('ヒトリンクにログインしていないようです。エージェント画面にログインしてから押してください。');
+        const t = r.ok ? await r.text() : '';
+        let j = null; try { j = JSON.parse(t); } catch (e) {}
+        if (j) return j;
+        if (a === 3) throw new Error(`ヒトリンクの求人が読めませんでした（${r.status}）。少し待ってからもう一度押してください。`);
+        await sleep(2000 * a);
+      }
+    };
+    const s = v => (v == null || v === 'null') ? '' : String(v).trim();
+    const real = v => { v = s(v); return /^(不問|なし|無し|特になし|-|ー)$/.test(v) ? '' : v; };
+    const lab = (k, v) => { v = md(s(v)); return v ? `【${k}】\n${v}` : ''; };
+    const join = a => a.filter(String).join('\n\n');
+    const yen = v => { const n = parseInt(s(v).replace(/,/g, ''), 10); return n > 0 ? n : ''; };
+    const CITY = { 名古屋: '愛知県', 横浜: '神奈川県', 川崎: '神奈川県', 札幌: '北海道', 仙台: '宮城県', 神戸: '兵庫県', 博多: '福岡県', 那覇: '沖縄県', 梅田: '大阪府' };
+    const toPref = t => {
+      t = String(t || '');
+      const u = t.replace(/東京/g, '〓');
+      const all = PREFS.filter(p => t.includes(p)).concat(PREFS.filter(p => { const b = p.replace(/[都府県]$/, ''); return p === '東京都' ? t.includes('東京') : p === '北海道' ? false : b.length >= 2 && u.includes(b); }), Object.keys(CITY).filter(k => t.includes(k)).map(k => CITY[k]));
+      return [...new Set(all)];
+    };
+    ui(T, '企業の一覧を読んでいます…', 0);
+    const st = await getJson('/api/auth/status');
+    const tenants = ((st.employeeUserDetailsDto || {}).tenantEmployeeAuthDtos || []).map(x => ({ id: x.tenantId, name: x.tenantName })).filter(x => x.id);
+    if (!tenants.length) throw new Error('ヒトリンクの企業アカウントが見つかりませんでした。エージェント画面にログインしてから押してください。');
+    const jobs = [];
+    for (let i = 0; i < tenants.length; i++) {
+      ui(T, `求人の一覧を読んでいます… ${tenants[i].name}（${i + 1} / ${tenants.length}社）`, i / tenants.length * 10);
+      const list = await getJson(`/tenants/${encodeURIComponent(tenants[i].id)}/api/matter/matters`);
+      (Array.isArray(list) ? list : []).forEach(m => jobs.push({ t: tenants[i], m }));
+    }
+    if (!jobs.length) throw new Error('求人が1件も見つかりませんでした。ヒトリンクのエージェント画面（ログイン後）で押してください。');
+    const rows = [];
+    let failed = 0;
+    for (let i = 0; i < jobs.length; i++) {
+      const { t, m } = jobs[i];
+      ui(T, `ヒトリンクから読み込み中… ${i + 1} / ${jobs.length}件`, 10 + i / jobs.length * 75);
+      try {
+        const o = await getJson(`/tenants/${encodeURIComponent(t.id)}/api/matter/matters/${encodeURIComponent(m.matterId)}`);
+        const items = {}; (o.matterItemFacadeDtos || []).forEach(x => { if (x && x.matterItemName) items[x.matterItemName] = s(x.matterItemValue || x.valueText); });
+        Object.keys(m.matterItems || {}).forEach(k => { if (!items[k]) items[k] = s(m.matterItems[k]); });
+        const usedItems = new Set(['福利厚生', '参考資料URL']);
+        const title = s(o.matterNameOutside || m.matterName).replace(/\s+/g, ' ');
+        const company = s(o.companyName) || t.name;
+        const addr = [s(o.zip) ? '〒' + s(o.zip).replace(/^(\d{3})(\d{4})$/, '$1-$2') : '', [o.prefectureName, o.cityName, o.street, o.buildingAndFloor].map(s).join('')].filter(String).join(' ');
+        const office = s(o.office || m.office);
+        const ws = items['ワークスタイル(通勤スタイル)'] || '';
+        usedItems.add('ワークスタイル(通勤スタイル)');
+        const all = [title, ws, office, s(o.summary)].join('\n');
+        const v = {
+          Id: `HL-${t.id}-${m.matterId}`, Account_Text__c: company, JobName__c: title, JobSituation__c: '採用中',
+          EmploymentStatus__c: s(o.jobTypeValue),
+          Address__c: join([office || addr, office && addr && !office.includes(s(o.street)) ? lab('本社・登録住所', addr) : '', lab('拠点', o.branch)]),
+          CompensationSystemDetails__c: join([md(s(o.salaryOptionalInformation)), lab('残業', o.overtimeSummary), lab('勤務制度', o.workTypeName)]),
+          BusinessContents__c: '', AdoptionElements__c: md(s(o.experience || m.experience)),
+          AcademicBackgroundRequired__c: real(o.academicBackground || m.academicBackground), EnglishProficiencyRequired__c: real(o.languages || m.languages),
+          WorkingTime__c: join([md(s(o.officeHours || m.officeHours)), lab('補足', o.workingHourNote)]),
+          HolidayVacation__c: md(s(o.contract || m.contract)), WelfareOfficer__c: md(items['福利厚生'] || ''),
+          TrialPeriod__c: join([md(s(o.contractPeriodSummary)), md(s(o.probationaryCondition))]),
+          PassiveSmokingPreventionMeasures__c: s(o.preventPassiveSmokingSummary), SelectionProcess__c: md(s(o.selectionProcess || m.selectionProcess)),
+          InformationUpdateDate__c: s(m.publicStartDate) ? fmtDate(m.publicStartDate) : '',
+          'HITOLINK_職種': s(o.occupationChildrenName), 'HITOLINK_エリア': s(o.areaName || m.areaName), 'HITOLINK_対象年齢': real(o.age || m.age),
+          'HITOLINK_担当者メッセージ': md(s(o.message || m.message)),
+          'HITOLINK_URL': `https://ats-agent.hito-link.jp/sites/${t.id}/matter/matters/${m.matterId}`, '取込日': today,
+        };
+        const lic = real(o.license || m.license);
+        if (lic) v.AdoptionElements__c = join([v.AdoptionElements__c, lab('資格', lic)]);
+        v.BusinessContents__c = join([md(s(o.summary || m.summary)), lab('配属部署', o.departmentNameOutside || m.departmentNameOutside), lab('働き方', ws), lab('その他', o.comment || m.comment)]
+          .concat(Object.keys(items).filter(k => !usedItems.has(k) && items[k] && !/URL/.test(k)).map(k => lab(k, items[k]))));
+        const prefs = [s(o.prefectureName)].filter(String).concat(toPref(office));
+        v.WorkLocation__c = [...new Set(prefs)].join(';');
+        v.RemoteWork__c = /フルリモート|完全在宅|フル在宅|全国どこでも/.test(all) ? 'フルリモート可' : /リモート|在宅|テレワーク/.test(ws + title) && !/リモート(ワーク)?\s*(不可|なし|無し|NG)/.test(ws + title) ? '一部リモート可' : '';
+        v.AnnualIncomeLowerLimit__c = yen(o.annualIncomeMin);
+        v.AnnualIncomMaxLimit__c = yen(o.annualIncomeMax);
+        [v.JobType__c, v.JobTypeDetails__c] = classifyJob(title, [v['HITOLINK_職種'], items['社内職種名称']].filter(String).join(' '), company);
+        if (v.JobName__c) rows.push(H.map(h => String(v[h] == null ? '' : v[h]).slice(0, 45000))); else failed++;
+      } catch (e) { if (/ログイン/.test(String(e && e.message))) throw e; failed++; }
+      await sleep(200);
+    }
+    if (!rows.length) throw new Error('求人が1件も読めませんでした。');
+    window.__hlRows = { H, rows }; // 確認用
+    if (CFG.dryRun) return `（試運転）ヒトリンクの求人 ${rows.length}件（${tenants.length}社）を読みました。シートには書き込んでいません。`;
+    // シートを新しく作る（start）とスプレッドシートが重くてタイムアウトすることがあるので、既にある「ヒトリンク求人」シートに差し込んで、載っていない求人を消す
+    try {
+      for (let i = 0; i < rows.length; i += 100) {
+        await post({ stage: 'upsert', rows: rows.slice(i, i + 100) });
+        ui(T, `シートに書き込み中… ${Math.min(i + 100, rows.length)} / ${rows.length}件`, 85 + Math.min(i + 100, rows.length) / rows.length * 13);
+      }
+    } catch (e) {
+      if (/シートがありません/.test(String(e && e.message))) throw new Error('「ヒトリンク求人」シートがありません。見出し行だけのシートを作ってから、もう一度押してください。');
+      throw e;
+    }
+    await post({ stage: 'prune', keep: rows.map(r => r[0]) });
+    return `ヒトリンク（${tenants.map(x => x.name).join('・')}）の求人を ${rows.length}件 に更新しました${failed ? `（読めなかった求人 ${failed}件）` : ''}。\n管理画面で「再読み込み」を押すと反映されます。`;
+  }
+
   try {
-    const msg = SRC === 'HRMOS' ? await runHrmos() : SRC === 'HERP' ? await runHerp() : SRC === 'PERSONA' ? await runPersona() : SRC === 'JOBCAN' ? await runJobcan() : SRC === 'SONAR' ? await runSonar() : SRC === 'RIKUNABI' ? await runRikunabi() : SRC === 'GEEKLY' ? await runGeekly() : SRC === 'KANRI' ? await runKanri() : SRC === 'AXOL' ? await runAxol() : SRC === 'ZOHO' ? await runZoho() : SRC === 'JPOSTING' ? await runJposting() : await runTalentio();
+    const msg = SRC === 'HRMOS' ? await runHrmos() : SRC === 'HERP' ? await runHerp() : SRC === 'PERSONA' ? await runPersona() : SRC === 'JOBCAN' ? await runJobcan() : SRC === 'SONAR' ? await runSonar() : SRC === 'RIKUNABI' ? await runRikunabi() : SRC === 'GEEKLY' ? await runGeekly() : SRC === 'KANRI' ? await runKanri() : SRC === 'AXOL' ? await runAxol() : SRC === 'ZOHO' ? await runZoho() : SRC === 'JPOSTING' ? await runJposting() : SRC === 'HITOLINK' ? await runHitolink() : await runTalentio();
     ui('更新が終わりました', msg, 100, true);
   } catch (e) {
     ui('更新できませんでした', String(e && e.message || e), null, true);
