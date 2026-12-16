@@ -101,6 +101,7 @@
   .preview { background: #fff4ce; border-bottom: 1px solid #f0d77b; color: #7a5b00; text-align: center; padding: 8px 16px; font-size: 13px; }
   .preview button { margin-left: 8px; font-size: 12px; padding: 3px 10px; border: 1px solid #c9a400; border-radius: 12px; background: #fff; color: #7a5b00; cursor: pointer; }
   footer { max-width: 760px; margin: 0 auto; padding: 8px 16px 32px; color: var(--sub); font-size: 12px; }
+  .cpjob { font: inherit; font-size: 12px; margin-top: 8px; padding: 4px 12px; border-radius: 14px; border: 1px solid #c9a400; background: #fff8dc; color: #7a5b00; cursor: pointer; }
   #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #323232; color: #fff;
            padding: 10px 18px; border-radius: 6px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
   #toast.show { opacity: 1; }
@@ -121,7 +122,7 @@
     </div>
     <div class="state" id="error" hidden></div>
     <div id="content" hidden>
-      <p class="lead">ご紹介している求人の一覧です。気になる求人があれば「応募したい」を押してください。ひとことコメントも添えられます（任意）。回答はあとから変更できます。</p>
+      <p class="lead" id="lead">ご紹介している求人の一覧です。気になる求人があれば「応募したい」を押してください。ひとことコメントも添えられます（任意）。回答はあとから変更できます。</p>
       <div class="ktabs" id="ktabs" hidden></div>
       <p class="kdesc" id="kdesc" hidden></p>
       <div class="sortbar" id="sortbar" hidden>
@@ -253,6 +254,7 @@
       <div class="top"><div><h2>${esc(j.title)}</h2>${j.sub ? `<div class="sub">${esc(j.sub)}</div>` : ''}</div>
       <span class="date">${esc(j.sentAt)}</span></div>
       ${tagsHtml(j)}
+      ${PREVIEW && !JOB ? `<div><button type="button" class="cpjob" data-cpjob="${esc(j.id)}">この求人だけのURLをコピー</button></div>` : ''}
       ${stageOf(j) === '未応募' ? `<span id="badge${i}">${badge}</span>` : stageBadge(j) + phasesHtml(j)}
       ${fields ? `<details><summary>求人票を見る</summary>${fields}</details>` : ''}
       <textarea id="cm${i}" data-cm="${i}" placeholder="コメント（任意）"${PREVIEW ? ' readonly' : ''}>${esc(draftOf(j))}</textarea>
@@ -335,6 +337,9 @@
   // URLで最初に開くタブ・タグを指定できる（例：…/j?コード&tab=選考中&tag=人材紹介）。tag=参考求人 で参考求人
   const INIT_TAB = (QS.get('tab') || '').trim();
   const INIT_TAG = (QS.get('tag') || '').trim().replace(/^#/, '');
+  // &job=求人ID を付けると、その求人1件だけを表示（タブ・一覧は出さない）
+  const JOB = (QS.get('job') || '').trim();
+  let ONE_OPENED = false;
   let TAG = INIT_TAG === '参考求人' ? '__ref__' : INIT_TAG;
   let STAGE = ''; // 表示中のタブ（選考中・選考終了の求人があるときだけ使う）
   const hasStages = () => DATA.jobs.some(j => stageOf(j) !== '未応募');
@@ -354,7 +359,18 @@
       tags.map(t => `<button data-tag="${esc(t)}"${TAG === t ? ' class="on"' : ''}>#${esc(t)}（${n[t]}）</button>`).join('') +
       (refN ? `<button data-tag="${REF}"${TAG === REF ? ' class="on"' : ''}>参考求人（${refN}）</button>` : '');
   }
+  function renderOne() {
+    STAGE = ''; TAG = '';
+    $('ktabs').hidden = $('kdesc').hidden = $('tagbar').hidden = $('sortbar').hidden = true;
+    $('lead').textContent = 'ご紹介したい求人です。気になる場合は「応募したい」を押してください。ひとことコメントも添えられます（任意）。回答はあとから変更できます。';
+    const i = DATA.jobs.findIndex(j => String(j.id) === JOB);
+    if (i < 0) { $('list').innerHTML = '<div class="state">この求人は現在表示できません。<br>担当者にお問い合わせください。</div>'; return; }
+    $('list').innerHTML = cardHtml(DATA.jobs[i], i);
+    const d = $('card' + i) && $('card' + i).querySelector('details');
+    if (d && !ONE_OPENED) { d.open = true; ONE_OPENED = true; }
+  }
   function render() {
+    if (JOB) { renderOne(); return; }
     if (!DATA.jobs.length) { $('tagbar').hidden = true; $('ktabs').hidden = true; $('kdesc').hidden = true; $('list').innerHTML = '<div class="state">現在ご紹介中の求人はありません。</div>'; return; }
     // タブ（選考中・選考終了の求人があるときだけ）。最初は求人のある一番左のタブを開く
     if (hasStages()) {
@@ -457,6 +473,8 @@
     if (t && !PREVIEW) saveComment(Number(t.dataset.cm));
   });
   $('list').addEventListener('click', async e => {
+    const cp = e.target.closest('[data-cpjob]');
+    if (cp) { toast(await copyText(jobUrl(cp.dataset.cpjob)) ? 'この求人だけのURLをコピーしました' : 'コピーできませんでした'); return; }
     if (PREVIEW) return;
     const b = e.target.closest('button[data-s]');
     if (!b) return;
@@ -490,6 +508,12 @@
     if (STAGE) parts.push('tab=' + encodeURIComponent(STAGE));
     if (TAG) parts.push('tag=' + encodeURIComponent(TAG === REF ? '参考求人' : TAG));
     return location.origin + location.pathname + (parts.length ? '?' + parts.join('&') : '') + location.hash;
+  }
+  // 指定した求人1件だけを開く候補者用URL
+  function jobUrl(id) {
+    const parts = location.search.slice(1).split('&').filter(p => p && !/^(tab|tag|job)=/.test(p) && p !== 'preview=1');
+    parts.push('job=' + encodeURIComponent(id));
+    return location.origin + location.pathname + '?' + parts.join('&');
   }
   function syncUrl() {
     try { history.replaceState(null, '', pageUrl(true)); } catch (e) {}
