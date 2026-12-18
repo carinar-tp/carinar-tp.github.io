@@ -163,7 +163,7 @@ function classifyJob(title, sub, company) {
     }
   };
 
-  // ===== HRMOS：一覧の中身ごと取れるので、全件を作り直す（2〜3分） =====
+  // ===== HRMOS：一覧の中身ごと取れるので、全件を作り直す（2〜3分。非公開の求人も入れて「HRMOS_公開範囲」で区別） =====
   async function runHrmos() {
     const T = 'HRMOSの求人を更新中';
     const EMP = { FULL: '正社員', CONT: '契約社員', PART: 'アルバイト・パート', TEMP: '派遣社員', OTSR: '業務委託', INTN: 'インターン', NWGR: '新卒' };
@@ -202,7 +202,7 @@ function classifyJob(title, sub, company) {
         WelfareOfficer__c: [ct.benefits, pick(descs, RE.wel)].filter(String).join('\n\n'),
         Insurance__c: ct.insurance || '', PassiveSmokingPreventionMeasures__c: ct.preventSmoke || '', EmploymentPeriodDetails__c: ct.contractPeriod || '',
         TrialPeriod__c: pick(descs, RE.trial), SelectionProcess__c: pick(descs, RE.sel), InformationUpdateDate__c: fmtDate(j.updatedAt),
-        'HRMOS_部署・タイトル': ct.jobAdTitle || j.jobAdTitle || '', 'HRMOS_公開範囲': j.status.accessLevel === 'LMT' ? '限定公開' : '全体公開',
+        'HRMOS_部署・タイトル': ct.jobAdTitle || j.jobAdTitle || '', 'HRMOS_公開範囲': j.status.accessLevel === 'PRV' ? '非公開' : j.status.accessLevel === 'LMT' ? '限定公開' : '全体公開',
         'HRMOS_求人URL': `https://hrmos.co/agent/corporates/${c.id}/jobs/${j.jobId}/detail`, '取込日': today,
       };
       [v.JobType__c, v.JobTypeDetails__c] = classifyJob(v.JobName__c, v['HRMOS_部署・タイトル'], c.name);
@@ -213,10 +213,11 @@ function classifyJob(title, sub, company) {
     if (!cr.ok) throw new Error('HRMOSにログインしていないようです。ログインしてからもう一度押してください。');
     const cs = await cr.json();
     const rows = [];
+    let hidden = 0;
     for (let i = 0; i < cs.length; i++) {
       const r = await fetch('/api/other/agent/corporates/' + cs[i].id + '/jobs');
       if (!r.ok) throw new Error(`${cs[i].name} の求人が読めませんでした（${r.status}）。少し待ってからもう一度押してください。`);
-      for (const j of await r.json()) if (j.status && j.status.accessLevel !== 'PRV' && !j.status.isArchived) rows.push(toRow(cs[i], j));
+      for (const j of await r.json()) if (j.status && !j.status.isArchived) { if (j.status.accessLevel === 'PRV') hidden++; rows.push(toRow(cs[i], j)); }
       ui(T, `HRMOSから読み込み中… ${i + 1} / ${cs.length}社（求人 ${rows.length}件）`, (i + 1) / cs.length * 50);
       await sleep(150);
     }
@@ -227,7 +228,7 @@ function classifyJob(title, sub, company) {
       ui(T, `シートに書き込み中… ${d.n} / ${rows.length}件`, 50 + d.n / rows.length * 50);
     }
     const f = await post({ stage: 'finish', expect: rows.length });
-    return `HRMOSの求人を ${f.n}件 に更新しました（${cs.length}社）。\n管理画面で「再読み込み」を押すと反映されます。`;
+    return `HRMOSの求人を ${f.n}件 に更新しました（${cs.length}社・うち非公開 ${hidden}件）。\n管理画面で「再読み込み」を押すと反映されます。`;
   }
 
   // ===== Talentio：一覧と見比べて、新しい・変わった求人だけ1件ずつゆっくり読む =====
