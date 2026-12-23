@@ -128,7 +128,7 @@
       <div class="sortbar" id="sortbar" hidden>
         <label for="sortSel">並び替え</label>
         <select id="sortSel">
-          <option value="date">送った日（新しい順）</option>
+          <option value="date">新しい順</option>
           <option value="salHi">年収の高い順</option>
           <option value="salLo">年収の低い順</option>
           <option value="ind">業界ごと</option>
@@ -243,7 +243,7 @@
   function cardHtml(j, i) {
     const badge = `<span class="badge s-${esc(j.status)}">${esc(j.status)}</span>`;
     if (j.closed) {
-      return `<div class="card closed"><div class="top"><h2>${esc(j.title)}</h2><span class="date">${esc(j.sentAt)}</span></div>
+      return `<div class="card closed"><div class="top"><h2>${esc(j.title)}</h2></div>
         ${stageOf(j) === '未応募' ? badge : stageBadge(j)}${phasesHtml(j)}<div class="closedNote">この求人は現在掲載を終了しています。</div></div>`;
     }
     const fields = j.sections.map(g =>
@@ -251,8 +251,7 @@
     const btns = DATA.statuses.map(s =>
       `<button class="b-${esc(s)}${j.status === s ? ' on' : ''}" data-i="${i}" data-s="${esc(s)}"${PREVIEW ? ' disabled' : ''}>${esc(s)}</button>`).join('');
     return `<div class="card${j.kind === '参考' ? ' ref' : ''}" id="card${i}">
-      <div class="top"><div><h2>${esc(j.title)}</h2>${j.sub ? `<div class="sub">${esc(j.sub)}</div>` : ''}</div>
-      <span class="date">${esc(j.sentAt)}</span></div>
+      <div class="top"><div><h2>${esc(j.title)}</h2>${j.sub ? `<div class="sub">${esc(j.sub)}</div>` : ''}</div></div>
       ${tagsHtml(j)}
       ${PREVIEW && !JOB ? `<div><button type="button" class="cpjob" data-cpjob="${esc(j.id)}">この求人だけのURLをコピー</button></div>` : ''}
       ${stageOf(j) === '未応募' ? `<span id="badge${i}">${badge}</span>` : stageBadge(j) + phasesHtml(j)}
