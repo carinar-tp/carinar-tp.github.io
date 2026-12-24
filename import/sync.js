@@ -138,7 +138,7 @@ function classifyJob(title, sub, company) {
   if (window.__jobsyncRunning) { ui('求人の更新', 'すでに実行中です。終わるまでお待ちください。', null, false); return; }
   if (!CFG.exec || !CFG.key) { ui('求人の更新', 'ブックマークの設定が正しくありません。管理画面の「HRMOS・Talentio更新」から登録し直してください。', null, true); return; }
   const host = location.host;
-  const SRC = /hrmos\.co$/.test(host) && location.pathname.startsWith('/agent') ? 'HRMOS' : /talentio\.com$/.test(host) ? 'TALENTIO' : /^agent\.herp\.cloud$/.test(host) ? 'HERP' : /(^|\.)agent\.persona-ats\.com$/.test(host) ? 'PERSONA' : /^ats\.jobcan\.jp$/.test(host) ? 'JOBCAN' : /^manager\.snar\.jp$/.test(host) && location.pathname.startsWith('/agent') ? 'SONAR' : /^ats\.hrtech\.rikunabi\.com$/.test(host) && location.pathname.startsWith('/agent') ? 'RIKUNABI' : /^partner\.geekly\.jp$/.test(host) ? 'GEEKLY' : /(^|\.)career-cloud\.asia$/.test(host) && location.pathname.startsWith('/mid/employment-agency') ? 'KANRI' : /^job\.axol\.jp$/.test(host) && /\/jobagent_[^/]+/.test(location.pathname) ? 'AXOL' : /\.zohorecruit\.(com|jp|in|eu)$/.test(host) ? 'ZOHO' : /(^|\.)jposting\.net$/.test(host) && /^\/[^/]+\/agent\//.test(location.pathname) ? 'JPOSTING' : /^ats-agent\.hito-link\.jp$/.test(host) ? 'HITOLINK' : '';
+  const SRC = /hrmos\.co$/.test(host) && location.pathname.startsWith('/agent') ? 'HRMOS' : /talentio\.com$/.test(host) ? 'TALENTIO' : /^agent\.herp\.cloud$/.test(host) ? 'HERP' : /(^|\.)agent\.persona-ats\.com$/.test(host) ? 'PERSONA' : /^ats\.jobcan\.jp$/.test(host) ? 'JOBCAN' : /^manager\.snar\.jp$/.test(host) && location.pathname.startsWith('/agent') ? 'SONAR' : /^ats\.hrtech\.rikunabi\.com$/.test(host) && location.pathname.startsWith('/agent') ? 'RIKUNABI' : /^partner\.geekly\.jp$/.test(host) ? 'GEEKLY' : /(^|\.)career-cloud\.asia$/.test(host) && location.pathname.startsWith('/mid/employment-agency') ? 'KANRI' : /^job\.axol\.jp$/.test(host) && /\/jobagent_[^/]+/.test(location.pathname) ? 'AXOL' : /\.zohorecruit\.(com|jp|in|eu)$/.test(host) ? 'ZOHO' : /(^|\.)jposting\.net$/.test(host) && /^(\/[^/]+)?\/agent\//.test(location.pathname) ? 'JPOSTING' : /^ats-agent\.hito-link\.jp$/.test(host) ? 'HITOLINK' : '';
   if (!SRC) { ui('求人の更新', 'HRMOS・Talentio・HERP・PERSONA・ジョブカン・sonar・リクナビHRTech・ギークリー・かんりくん・AXOL（エージェント用求人ページ）・Zoho Recruit（パートナー画面）・jposting（エージェント・マイページ）・ヒトリンクのエージェント画面（ログイン後）で押してください。', null, true); return; }
   window.__jobsyncRunning = true;
 
@@ -1213,6 +1213,7 @@ function classifyJob(title, sub, company) {
   }
 
   // ===== jposting（エージェント・マイページ）：1社ごとのページ。募集職種一覧に全求人の中身が載っている =====
+  // 画面は2種類：新型（EY・KPMGなど js01、div.job_description）と、旧型（デロイトFA など pgst03、表に a[name=求人番号]）
   async function runJposting() {
     const T = 'jpostingの求人を更新中';
     const H = ['Id','Account_Text__c','JobName__c','JobType__c','JobTypeDetails__c','JobSituation__c','EmploymentStatus__c','WorkLocation__c','Address__c',
@@ -1220,17 +1221,18 @@ function classifyJob(title, sub, company) {
       'RemoteWork__c','InformationUpdateDate__c',
       'jposting_カテゴリ','jposting_新着','jposting_備考（紹介会社向け）','jposting_対象年齢','jposting_URL','取込日'];
     const base = location.pathname.replace(/\/agent\/.*$/, '/agent/');
-    const tenant = (location.pathname.match(/^\/([^/]+)\/agent\//) || [])[1] || 'x';
+    const tenant = (location.pathname.match(/^\/([^/]+)\/agent\//) || [])[1] || host.split('.')[0]; // 会社記号がURLにない画面は、ホスト名（pgst03など）を記号にする
+    const isList = d => !!d.querySelector('div.job_description, td > a[name] > b');
     ui(T, '募集職種一覧を読んでいます…', 10);
     let doc = document;
-    if (!doc.querySelector('div.job_description')) {
+    if (!isList(doc)) {
       const r = await fetch(base + 'index.phtml', { credentials: 'include' });
       const buf = await r.arrayBuffer();
       const cs = ((r.headers.get('content-type') || '').match(/charset=([\w-]+)/i) || [])[1] || document.characterSet || 'utf-8';
       doc = new DOMParser().parseFromString(new TextDecoder(cs).decode(buf), 'text/html');
-      if (!doc.querySelector('div.job_description')) throw new Error('jpostingの求人が読めませんでした。エージェント・マイページにログインしてから、募集職種一覧で押してください。');
+      if (!isList(doc)) throw new Error('jpostingの求人が読めませんでした。エージェント・マイページにログインしてから、募集職種一覧で押してください。');
     }
-    const company = ((doc.querySelector('h1') || {}).textContent || '').trim();
+    const company = ((doc.querySelector('h1') || {}).textContent || (doc.title.match(/[|｜]\s*(.+)$/) || [])[1] || '').trim();
     const cats = {}; doc.querySelectorAll('a[href^="#"]').forEach(a => { const k = a.getAttribute('href').slice(1); if (/^\d+$/.test(k)) cats[k] = a.textContent.trim(); });
     const txt = el => { if (!el) return ''; const c = el.cloneNode(true); const w = document.createTreeWalker(c, NodeFilter.SHOW_TEXT); for (let n; (n = w.nextNode());) n.nodeValue = n.nodeValue.replace(/[\r\n]+/g, ''); c.querySelectorAll('br').forEach(b => b.replaceWith('\n')); c.querySelectorAll('p,div,li,tr').forEach(b => b.append('\n')); return md(c.textContent.replace(/\u00a0/g, ' ').replace(/[ \t]*\n[ \t]*/g, '\n')); };
     const salary = t => {
@@ -1250,7 +1252,8 @@ function classifyJob(title, sub, company) {
     };
     const rows = [];
     const descs = [...doc.querySelectorAll('div.job_description')];
-    descs.forEach((d, i) => {
+    const items = [];
+    descs.forEach(d => {
       const code = ((d.className.match(/\bjob_(\d+)\b/) || [])[1]) || '';
       if (!code) return;
       const nameEl = doc.getElementById('job_' + code);
@@ -1258,7 +1261,26 @@ function classifyJob(title, sub, company) {
       const name = String(nameEl ? nameEl.textContent : '').replace(/NEW\s*!/g, '').replace(/[\s ]+/g, ' ').trim();
       const f = {};
       d.querySelectorAll('tr').forEach(tr => { if (tr.children.length === 2) f[tr.children[0].textContent.trim().replace(/／.*$/, '')] = txt(tr.children[1]); });
-      const cat = cats[(d.className.match(/gr_job_category_(\d+)/) || [])[1]] || '';
+      items.push({ code, name, isNew, f, cat: cats[(d.className.match(/gr_job_category_(\d+)/) || [])[1]] || '' });
+    });
+    if (!descs.length) { // 旧型：カテゴリの行 → 求人名の行 → 項目の行（項目名・空白・中身の3列）が順に並ぶ
+      const news = new Set([...doc.querySelectorAll('li')].filter(li => /NEW\s*!/.test(li.textContent)).map(li => ((li.querySelector('a[href^="#"]') || {}).hash || '').slice(1)));
+      let cat = '', cur = null;
+      doc.querySelectorAll('tr').forEach(tr => {
+        if (tr.querySelector('table')) return;
+        const c = tr.children, head = tr.querySelector('td > a[name] > b'), large = tr.querySelector('td[colspan] span.large');
+        if (head) {
+          const code = head.parentElement.getAttribute('name');
+          cur = /^\d+$/.test(code) ? { code, name: head.textContent.replace(/[\s\u00a0]+/g, ' ').trim(), isNew: news.has(code), f: {}, cat } : null;
+          if (cur) items.push(cur);
+        } else if (large) { cat = large.textContent.replace(/^[\s■]+/, '').trim(); cur = null; }
+        else if (cur && c.length === 3) {
+          let k = c[0].textContent.replace(/[\s\u00a0]+/g, ''); if (k === '登録資格') k = '応募資格';
+          if (k) cur.f[k] = txt(c[2]);
+        }
+      });
+    }
+    items.forEach(({ code, name, isNew, f, cat }, i) => {
       const loc = f['勤務地'] || '';
       const known = new Set(['職務内容', '応募資格', '勤務地', '備考', '待遇', '対象年齢']);
       const others = Object.keys(f).filter(k => !known.has(k) && f[k]).map(k => `【${k}】\n${f[k]}`);
@@ -1272,9 +1294,9 @@ function classifyJob(title, sub, company) {
         'jposting_URL': location.origin + base + 'index.phtml', '取込日': today,
       };
       [v.AnnualIncomeLowerLimit__c, v.AnnualIncomMaxLimit__c] = salary(f['待遇'])[0] ? salary(f['待遇']) : salary(all);
-      [v.JobType__c, v.JobTypeDetails__c] = classifyJob(name, cat, company);
+      [v.JobType__c, v.JobTypeDetails__c] = classifyJob(name, cat.replace(/採用$/, ''), company);
       if (name) rows.push(H.map(h => String(v[h] == null ? '' : v[h]).slice(0, 45000)));
-      ui(T, `読み込み中… ${i + 1} / ${descs.length}件`, 10 + (i + 1) / descs.length * 70);
+      ui(T, `読み込み中… ${i + 1} / ${items.length}件`, 10 + (i + 1) / items.length * 70);
     });
     if (!rows.length) throw new Error('求人が1件も見つかりませんでした。jpostingの募集職種一覧（ログイン後）で押してください。');
     window.__jpRows = { H, rows }; // 確認用
